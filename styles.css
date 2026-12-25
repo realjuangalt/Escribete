@@ -1,23 +1,29 @@
 :root {
-  --bg: #f8f6f3;
-  --surface: #ffffff;
-  --surface-soft: #f3efe9;
-  --text: #23211e;
-  --text-muted: #656058;
-  --accent: #2c5f7c;
-  --accent-hover: #214a62;
-  --accent-soft: #eaf1f5;
-  --border: #e4e0d9;
-  --border-strong: #cec8bf;
-  --success: #2f6b4f;
-  --success-soft: #e7f2ec;
-  --warn-bg: #fcf8ef;
-  --warn-border: #e5d4b0;
-  --danger: #8f3a3a;
-  --danger-hover: #742c2c;
+  color-scheme: light only;
+  --bg: #f4ede2;
+  --surface: #fbf8f3;
+  --surface-soft: #efe6d8;
+  --text: #221b16;
+  --text-muted: #6b5b4e;
+  --accent: #b84a27;
+  --accent-hover: #96381b;
+  --accent-soft: #f6e6de;
+  --border: #dfd4c4;
+  --border-strong: #c8b8a2;
+  --success: #486646;
+  --success-soft: #e8f0e6;
+  --warn-bg: #fbf3e1;
+  --warn-border: #e1c899;
+  --danger: #94352d;
+  --danger-hover: #772821;
+  --on-accent: #fffaf4;
+  --accent-border: #e4c4b6;
+  --focus-ring: rgba(184, 74, 39, 0.16);
   --radius: 14px;
   --radius-sm: 8px;
-  --shadow: 0 4px 20px rgba(35, 33, 30, 0.05);
+  --shadow: 0 6px 24px rgba(34, 27, 22, 0.06);
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
 * {
@@ -25,12 +31,18 @@
 }
 
 html {
+  color-scheme: light only;
   scroll-behavior: smooth;
+  background: var(--bg);
 }
 
 body {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  background: var(--bg);
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 90% 55% at 50% -8%, rgba(255, 248, 236, 0.95), rgba(244, 237, 226, 0) 62%),
+    radial-gradient(ellipse 70% 40% at 100% 100%, rgba(184, 74, 39, 0.045), rgba(244, 237, 226, 0) 55%);
+  background-attachment: fixed;
   color: var(--text);
   margin: 0;
   line-height: 1.65;
@@ -183,7 +195,7 @@ a:focus-visible {
 
 .btn-hero {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   border: none;
   border-radius: 999px;
   padding: 0.9rem 1.9rem;
@@ -191,7 +203,7 @@ a:focus-visible {
   font-weight: 600;
   cursor: pointer;
   min-width: 240px;
-  box-shadow: 0 4px 14px rgba(44, 95, 124, 0.22);
+  box-shadow: 0 4px 14px rgba(184, 74, 39, 0.22);
   transition: background 0.15s ease, transform 0.12s ease;
 }
 
@@ -363,7 +375,7 @@ a:focus-visible {
   padding: 0.95rem 1rem;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text);
   line-height: 1.65;
   resize: vertical;
@@ -372,7 +384,7 @@ a:focus-visible {
 
 .starter-textarea:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(44, 95, 124, 0.12);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline: none;
 }
 
@@ -450,7 +462,7 @@ a:focus-visible {
 
 .menu-card-featured {
   background: var(--accent-soft);
-  border-color: #c7dbe7;
+  border-color: var(--accent-border);
 }
 
 .menu-card-head {
@@ -784,7 +796,7 @@ a:focus-visible {
 }
 
 .session-pill.partial .session-dot {
-  background: #c79a4b;
+  background: #c4923a;
 }
 
 .session-pill.complete .session-dot {
@@ -865,7 +877,7 @@ input.prompt-date {
   padding: 0.8rem 0.9rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: #ffffff;
+  background: var(--surface);
   color: var(--text);
   line-height: 1.6;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -889,7 +901,7 @@ input.prompt-date {
 textarea.prompt-input:focus,
 input.prompt-date:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(44, 95, 124, 0.12);
+  box-shadow: 0 0 0 3px var(--focus-ring);
   outline: none;
 }
 
@@ -951,7 +963,7 @@ input.prompt-date:focus {
 
 .science-callout-warm {
   background: var(--warn-bg);
-  border-left-color: #c29b52;
+  border-left-color: #b8893f;
 }
 
 .science-callout p {
@@ -986,7 +998,7 @@ input.prompt-date:focus {
   gap: 0.9rem;
   flex-wrap: wrap;
   background: var(--accent-soft);
-  border: 1px solid #c9dce7;
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius-sm);
   padding: 0.85rem 1rem;
   margin-bottom: 1.15rem;
@@ -1053,8 +1065,8 @@ input.prompt-date:focus {
 }
 
 .bfas-item-card.answered {
-  border-color: #c7d9ce;
-  background: #fbfdfb;
+  border-color: #c5d4c0;
+  background: #f4f7f1;
 }
 
 .bfas-item-text {
@@ -1110,7 +1122,7 @@ input.prompt-date:focus {
 .bfas-opt-btn.selected {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .bfas-opt-num {
@@ -1135,7 +1147,7 @@ input.prompt-date:focus {
   border-radius: var(--radius-sm);
   padding: 0.7rem 0.9rem;
   font-size: 0.88rem;
-  color: #5b4620;
+  color: #6a4a22;
   margin-bottom: 1rem;
 }
 
@@ -1201,7 +1213,7 @@ input.prompt-date:focus {
 
 .bfas-bar-fill {
   height: 100%;
-  background: #5b8aa5;
+  background: #c46a45;
   border-radius: 999px;
   transition: width 0.25s ease;
 }
@@ -1261,7 +1273,7 @@ input.prompt-date:focus {
 }
 
 .bfas-note-strength {
-  color: #27533d;
+  color: #3d5a3b;
 }
 
 .bfas-note-friction {
@@ -1328,7 +1340,7 @@ input.prompt-date:focus {
 
 .btn-primary {
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
 
 .btn-primary:hover {
@@ -1360,12 +1372,12 @@ input.prompt-date:focus {
 .btn-danger {
   background: transparent;
   color: var(--danger);
-  border-color: #d9b8b8;
+  border-color: #d4b0a6;
 }
 
 .btn-danger:hover {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: var(--danger);
 }
 
@@ -1392,4 +1404,36 @@ input.prompt-date:focus {
     border: none;
     padding: 0;
   }
+}
+
+/* Editorial serif headings — literary notebook */
+.brand-wordmark,
+h1,
+h2,
+h3,
+.welcome-title,
+.starter-title,
+.starter-prompt-title,
+.arc-pill-title,
+.menu-card-title,
+.prompt-label,
+.module-header h2,
+.session-title-row h3 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.brand-wordmark {
+  font-size: 1.42rem;
+  letter-spacing: -0.01em;
+}
+
+.welcome-title {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.starter-prompt-title {
+  font-weight: 600;
 }
