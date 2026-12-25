@@ -3,105 +3,25 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Escríbete — Programa abierto de escritura reflexiva</title>
-  <meta name="description" content="Programa abierto de escritura reflexiva en español (Pasado, Presente y Futuro) basado exclusivamente en investigación académica pública.">
+  <title>Escríbete — Un espacio tranquilo para escribir sobre tu vida</title>
+  <meta name="description" content="Espacio gratuito, abierto y 100% privado para escribir sobre tu pasado, tu presente y tu futuro.">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div class="page-shell">
-    <header class="site-header">
-      <div class="brand-row">
-        <h1 id="app-title">Escríbete</h1>
-        <span class="badge-private" title="Tus textos se guardan solo en este navegador">100% local y privado</span>
+    <header class="topbar">
+      <button type="button" id="brand-home" class="brand-btn" aria-label="Volver al inicio de Escríbete">
+        <span id="app-title" class="brand-wordmark">Escríbete</span>
+      </button>
+      <div class="topbar-right">
+        <span id="save-indicator" class="topbar-save" aria-live="polite"></span>
+        <button type="button" id="menu-toggle-btn" class="menu-pill-btn">Menú</button>
       </div>
-      <p id="app-tagline" class="subtitle">Programa abierto de escritura reflexiva: Pasado, Presente y Futuro</p>
-
-      <div class="progress-summary" aria-label="Progreso general">
-        <div class="progress-meta">
-          <span id="overall-progress-label">Progreso general: 0%</span>
-          <span id="overall-word-count">0 palabras escritas</span>
-        </div>
-        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="overall-progress-track">
-          <div class="progress-fill" id="overall-progress-fill"></div>
-        </div>
-      </div>
-
-      <nav class="main-nav" aria-label="Módulos del programa">
-        <button type="button" data-view="pasado" class="nav-btn active">
-          <span class="nav-title">1. Pasado</span>
-          <span class="nav-meta" data-module-meta="pasado">0/16</span>
-        </button>
-        <button type="button" data-view="presente" class="nav-btn">
-          <span class="nav-title">2. Presente</span>
-          <span class="nav-meta" data-module-meta="presente">0/13</span>
-        </button>
-        <button type="button" data-view="futuro" class="nav-btn">
-          <span class="nav-title">3. Futuro</span>
-          <span class="nav-meta" data-module-meta="futuro">0/16</span>
-        </button>
-        <button type="button" data-view="personalidad" class="nav-btn">
-          <span class="nav-title">Personalidad</span>
-          <span class="nav-meta" data-module-meta="personalidad">BFAS-100</span>
-        </button>
-        <button type="button" data-view="ciencia" class="nav-btn nav-btn-secondary">
-          <span class="nav-title">Base científica</span>
-          <span class="nav-meta">Fuentes y aviso</span>
-        </button>
-      </nav>
     </header>
-
-    <details class="safety-banner" id="safety-banner">
-      <summary class="safety-summary">
-        <span>Aviso de privacidad y cuidado emocional (no es terapia ni diagnóstico)</span>
-      </summary>
-      <div class="safety-body">
-        <p><strong>Privacidad local:</strong> todo lo que escribes se guarda únicamente en el almacenamiento local (<code>localStorage</code>) de este navegador. No hay cuentas, servidores ni envíos externos. Si usas un dispositivo compartido, exporta tu trabajo y borra el progreso local al terminar.</p>
-        <p><strong>Cuidado emocional:</strong> este es un programa de escritura y reflexión personal, no psicoterapia, diagnóstico ni atención de crisis. Escribir sobre experiencias difíciles puede despertar tristeza, enojo o incomodidad pasajera durante o justo después de la sesión; es algo frecuente en la escritura expresiva. Tienes permiso en todo momento para pausar, saltar una pregunta, cambiar de tema o detenerte.</p>
-        <p>Si estás atravesando una crisis, un evento traumático muy reciente o pensamientos de hacerte daño, busca primero apoyo profesional o una línea de ayuda en tu país.</p>
-      </div>
-    </details>
-
-    <section class="timer-bar" id="timer-bar" aria-label="Temporizador opcional de escritura">
-      <div class="timer-left">
-        <span class="timer-label">Temporizador opcional</span>
-        <div class="timer-presets" role="group" aria-label="Duración del temporizador">
-          <button type="button" class="preset-btn active" data-minutes="15">15 min</button>
-          <button type="button" class="preset-btn" data-minutes="20">20 min</button>
-        </div>
-      </div>
-      <div class="timer-center">
-        <span id="timer-display" class="timer-display" aria-live="off">15:00</span>
-        <span id="timer-status" class="timer-status">Listo cuando tú quieras</span>
-      </div>
-      <div class="timer-actions">
-        <button type="button" id="timer-toggle" class="btn-small btn-primary">Iniciar</button>
-        <button type="button" id="timer-reset" class="btn-small btn-ghost">Reiniciar</button>
-      </div>
-      <div class="timer-progress-track" aria-hidden="true">
-        <div class="timer-progress-fill" id="timer-progress-fill"></div>
-      </div>
-    </section>
 
     <main id="app" tabindex="-1"></main>
 
-    <footer class="site-footer">
-      <div class="save-indicator" id="save-indicator" aria-live="polite">
-        Guardado automático activo en este navegador.
-      </div>
-
-      <div class="footer-actions" aria-label="Exportar y respaldar tu trabajo">
-        <button type="button" id="export-txt" class="btn btn-primary">Exportar .txt</button>
-        <button type="button" id="export-md" class="btn btn-primary">Exportar .md</button>
-        <button type="button" id="export-json" class="btn btn-secondary">Exportar respaldo</button>
-        <button type="button" id="import-json-btn" class="btn btn-secondary">Importar respaldo</button>
-        <input type="file" id="import-json-input" accept=".json,application/json" hidden>
-        <button type="button" id="clear-data" class="btn btn-danger">Borrar progreso local</button>
-      </div>
-
-      <p class="note">
-        <strong>Escríbete</strong> es un proyecto independiente de código abierto (licencia MIT) construido desde cero a partir de investigación académica pública. No está afiliado ni reproduce materiales del programa comercial Self-Authoring.
-      </p>
-    </footer>
+    <input type="file" id="import-json-input" accept=".json,application/json" hidden>
   </div>
 
   <script src="bfas.js"></script>

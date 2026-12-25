@@ -574,6 +574,44 @@ const SCIENCE_PILLARS = [
   },
 ];
 
+const STARTER_STEPS = [
+  {
+    id: "starter_momento",
+    tag: "Inicio",
+    title: "Un respiro y tu momento actual",
+    hint: "Antes de mirar lejos, detente un momento. ¿Cómo llegas hoy aquí? Puedes contar cómo te sientes esta semana o qué te trajo a abrir esta página.",
+    placeholder: "Hoy llego aquí sintiéndome…",
+  },
+  {
+    id: "starter_pasado",
+    tag: "Pasado",
+    title: "Un capítulo importante de tu historia",
+    hint: "Piensa en una etapa o un momento de tu pasado que todavía recuerdas con claridad porque te marcó o te cambió. ¿Qué pasó y por qué sigue siendo importante para ti?",
+    placeholder: "Un momento o etapa que recuerdo mucho es…",
+  },
+  {
+    id: "starter_fortaleza",
+    tag: "Presente",
+    title: "Una fortaleza que te ayuda hoy",
+    hint: "Piensa en algo bueno de ti: una cualidad, un hábito o una forma de tratar a los demás que te ha servido últimamente. ¿En qué situación reciente te ayudó?",
+    placeholder: "Algo que valoro de mí hoy es… Me ayudó cuando…",
+  },
+  {
+    id: "starter_cuidar",
+    tag: "Presente",
+    title: "Algo que quieres mejorar o cuidar",
+    hint: "Sin juzgarte, ¿qué hábito, preocupación o área de tu vida te gustaría cuidar un poco mejor en las próximas semanas?",
+    placeholder: "Me gustaría cuidar o mejorar…",
+  },
+  {
+    id: "starter_futuro",
+    tag: "Futuro",
+    title: "Tu futuro y un primer paso pequeño",
+    hint: "Imagina tu vida dentro de unos años si las cosas fueran bien para ti. ¿Qué te gustaría estar viviendo? Termina anotando un paso muy pequeño que podrías dar esta semana.",
+    placeholder: "En unos años me gustaría… Un primer paso pequeño para esta semana es…",
+  },
+];
+
 /* ---------- Estado y almacenamiento ---------- */
 
 function createEmptyState() {
@@ -583,7 +621,11 @@ function createEmptyState() {
     answers: {},
     bfasAnswers: {},
     ui: {
-      view: "pasado",
+      view: "inicio",
+      lastWorkView: "starter",
+      starterStep: 0,
+      starterDone: false,
+      showTools: false,
       activeSession: {
         pasado: 0,
         presente: 0,
@@ -625,20 +667,40 @@ function loadState() {
         ? window.ESCRIBETE_BFAS.sanitizeBfasAnswers(parsed.bfasAnswers)
         : {};
 
-    const validViews = new Set([...MODULES.map((m) => m.id), "personalidad", "ciencia"]);
-    const view = parsed.ui && validViews.has(parsed.ui.view) ? parsed.ui.view : "pasado";
+    const workViews = new Set(["starter", ...MODULES.map((m) => m.id), "personalidad"]);
+    const savedLast =
+      parsed.ui && workViews.has(parsed.ui.lastWorkView)
+        ? parsed.ui.lastWorkView
+        : parsed.ui && workViews.has(parsed.ui.view)
+          ? parsed.ui.view
+          : "starter";
+
+    const starterStep =
+      parsed.ui && Number.isInteger(Number(parsed.ui.starterStep))
+        ? Math.max(0, Math.min(STARTER_STEPS.length - 1, Number(parsed.ui.starterStep)))
+        : 0;
+
     const bfasPage =
       parsed.ui && Number.isInteger(Number(parsed.ui.bfasPage))
         ? Math.max(0, Math.min(9, Number(parsed.ui.bfasPage)))
         : 0;
-    const bfasShowResults = Boolean(parsed.ui && parsed.ui.bfasShowResults);
 
     return {
       version: APP_CONFIG.version,
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
       answers,
       bfasAnswers,
-      ui: { view, activeSession, bfasPage, bfasShowResults },
+      ui: {
+        // Siempre abrimos en la pantalla serena de bienvenida al cargar la página
+        view: "inicio",
+        lastWorkView: savedLast,
+        starterStep,
+        starterDone: Boolean(parsed.ui && parsed.ui.starterDone),
+        showTools: false,
+        activeSession,
+        bfasPage,
+        bfasShowResults: Boolean(parsed.ui && parsed.ui.bfasShowResults),
+      },
     };
   } catch {
     return fallback;
@@ -652,10 +714,10 @@ function persistState(markSaved = false) {
   try {
     localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(state));
     if (markSaved) {
-      updateSaveIndicator("Guardado localmente a las " + formatClock(new Date()));
+      updateSaveIndicator("Guardado · " + formatClock(new Date()));
     }
   } catch {
-    updateSaveIndicator("No se pudo guardar en localStorage (espacio lleno o modo privado).");
+    updateSaveIndicator("No se pudo guardar en este navegador.");
   }
 }
 
@@ -670,6 +732,24 @@ function countWords(text) {
   return trimmed.split(/\s+/).length;
 }
 
+function hasAnySavedProgress() {
+  for (const val of Object.values(state.answers)) {
+    if (typeof val === "string" && val.trim().length > 0) return true;
+  }
+  return Object.keys(state.bfasAnswers || {}).length > 0;
+}
+
+function getStarterStats() {
+  let answered = 0;
+  let words = 0;
+  for (const step of STARTER_STEPS) {
+    const val = state.answers[step.id] || "";
+    if (val.trim().length > 0) answered += 1;
+    words += countWords(val);
+  }
+  return { answered, total: STARTER_STEPS.length, words };
+}
+
 function getAllPrompts() {
   const list = [];
   for (const mod of MODULES) {
@@ -680,11 +760,6 @@ function getAllPrompts() {
     }
   }
   return list;
-}
-
-function isPromptAnswered(prompt) {
-  const val = (state.answers[prompt.id] || "").trim();
-  return val.length > 0;
 }
 
 function getSessionStats(session) {
@@ -702,13 +777,15 @@ function getModuleStats(mod) {
   let answered = 0;
   let total = 0;
   let words = 0;
+  let startedSessions = 0;
   for (const s of mod.sessions) {
     const st = getSessionStats(s);
     answered += st.answered;
     total += st.total;
     words += st.words;
+    if (st.answered > 0) startedSessions += 1;
   }
-  return { answered, total, words };
+  return { answered, total, words, startedSessions, totalSessions: mod.sessions.length };
 }
 
 function getOverallStats() {
@@ -721,8 +798,10 @@ function getOverallStats() {
     total += st.total;
     words += st.words;
   }
+  const starter = getStarterStats();
+  words += starter.words;
   const percent = total > 0 ? Math.round((answered / total) * 100) : 0;
-  return { answered, total, words, percent };
+  return { answered, total, words, percent, starterAnswered: starter.answered };
 }
 
 /* ---------- Temporizador opcional ---------- */
@@ -741,35 +820,42 @@ function formatTimer(seconds) {
   return String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
 }
 
-function updateTimerUI() {
-  const display = document.getElementById("timer-display");
-  const status = document.getElementById("timer-status");
-  const toggleBtn = document.getElementById("timer-toggle");
-  const fill = document.getElementById("timer-progress-fill");
-  const bar = document.getElementById("timer-bar");
-  if (!display || !status || !toggleBtn || !fill || !bar) return;
-
-  display.textContent = formatTimer(timer.remainingSec);
+function syncTimerWidgets() {
   const elapsed = timer.durationSec - timer.remainingSec;
   const pct = timer.durationSec > 0 ? Math.min(100, (elapsed / timer.durationSec) * 100) : 0;
-  fill.style.width = pct.toFixed(1) + "%";
-
   const done = timer.remainingSec === 0;
-  bar.classList.toggle("timer-done", done);
 
-  if (done) {
-    toggleBtn.textContent = "Iniciar";
-    status.textContent = "Tiempo cumplido — puedes cerrar o seguir a tu ritmo";
-  } else if (timer.running) {
-    toggleBtn.textContent = "Pausar";
-    status.textContent = "En curso… escribe sin apuro";
-  } else if (elapsed > 0) {
-    toggleBtn.textContent = "Continuar";
-    status.textContent = "En pausa";
-  } else {
-    toggleBtn.textContent = "Iniciar";
-    status.textContent = "Listo cuando tú quieras";
-  }
+  document.querySelectorAll(".timer-bar").forEach((bar) => {
+    bar.classList.toggle("timer-done", done);
+    const display = bar.querySelector(".timer-display");
+    const status = bar.querySelector(".timer-status");
+    const toggleBtn = bar.querySelector("[data-timer-toggle]");
+    const fill = bar.querySelector(".timer-progress-fill");
+
+    if (display) display.textContent = formatTimer(timer.remainingSec);
+    if (fill) fill.style.width = pct.toFixed(1) + "%";
+
+    if (toggleBtn && status) {
+      if (done) {
+        toggleBtn.textContent = "Iniciar";
+        status.textContent = "Tiempo cumplido — puedes cerrar o seguir a tu ritmo";
+      } else if (timer.running) {
+        toggleBtn.textContent = "Pausar";
+        status.textContent = "En curso… escribe sin apuro";
+      } else if (elapsed > 0) {
+        toggleBtn.textContent = "Continuar";
+        status.textContent = "En pausa";
+      } else {
+        toggleBtn.textContent = "Iniciar";
+        status.textContent = "Listo cuando tú quieras";
+      }
+    }
+
+    bar.querySelectorAll(".preset-btn").forEach((btn) => {
+      const m = Number(btn.dataset.minutes);
+      btn.classList.toggle("active", m * 60 === timer.durationSec);
+    });
+  });
 }
 
 function stopTimerInterval() {
@@ -783,7 +869,7 @@ function stopTimerInterval() {
 function toggleTimer() {
   if (timer.running) {
     stopTimerInterval();
-    updateTimerUI();
+    syncTimerWidgets();
     return;
   }
   if (timer.remainingSec <= 0) {
@@ -796,9 +882,9 @@ function toggleTimer() {
       timer.remainingSec = 0;
       stopTimerInterval();
     }
-    updateTimerUI();
+    syncTimerWidgets();
   }, 1000);
-  updateTimerUI();
+  syncTimerWidgets();
 }
 
 function resetTimer(minutes) {
@@ -807,10 +893,57 @@ function resetTimer(minutes) {
     timer.durationSec = minutes * 60;
   }
   timer.remainingSec = timer.durationSec;
-  updateTimerUI();
+  syncTimerWidgets();
 }
 
-/* ---------- Renderizado seguro (sin innerHTML con datos) ---------- */
+function createTimerWidget() {
+  const bar = el("section", "timer-bar");
+  bar.setAttribute("aria-label", "Temporizador opcional de escritura");
+
+  const left = el("div", "timer-left");
+  left.appendChild(el("span", "timer-label", "Temporizador"));
+
+  const presets = el("div", "timer-presets");
+  [15, 20].forEach((mins) => {
+    const pBtn = el("button", "preset-btn", mins + " min");
+    pBtn.type = "button";
+    pBtn.dataset.minutes = String(mins);
+    if (mins * 60 === timer.durationSec) pBtn.classList.add("active");
+    pBtn.addEventListener("click", () => resetTimer(mins));
+    presets.appendChild(pBtn);
+  });
+  left.appendChild(presets);
+
+  const center = el("div", "timer-center");
+  center.appendChild(el("span", "timer-display", formatTimer(timer.remainingSec)));
+  center.appendChild(el("span", "timer-status", "Listo cuando tú quieras"));
+
+  const actions = el("div", "timer-actions");
+  const toggleBtn = el("button", "btn-small btn-primary", "Iniciar");
+  toggleBtn.type = "button";
+  toggleBtn.dataset.timerToggle = "1";
+  toggleBtn.addEventListener("click", toggleTimer);
+
+  const resetBtn = el("button", "btn-small btn-ghost", "Reiniciar");
+  resetBtn.type = "button";
+  resetBtn.addEventListener("click", () => resetTimer());
+
+  actions.appendChild(toggleBtn);
+  actions.appendChild(resetBtn);
+
+  const track = el("div", "timer-progress-track");
+  track.setAttribute("aria-hidden", "true");
+  track.appendChild(el("div", "timer-progress-fill"));
+
+  bar.appendChild(left);
+  bar.appendChild(center);
+  bar.appendChild(actions);
+  bar.appendChild(track);
+
+  return bar;
+}
+
+/* ---------- Renderizado seguro (sin innerHTML) ---------- */
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -821,69 +954,475 @@ function el(tag, className, text) {
 
 function updateSaveIndicator(message) {
   const node = document.getElementById("save-indicator");
-  if (node) node.textContent = message;
+  if (!node) return;
+  node.textContent = message;
+  node.classList.toggle("visible", Boolean(message));
 }
 
-function updateProgressUI() {
-  const overall = getOverallStats();
-  const label = document.getElementById("overall-progress-label");
-  const wordNode = document.getElementById("overall-word-count");
-  const fill = document.getElementById("overall-progress-fill");
-  const track = document.getElementById("overall-progress-track");
+function navigateTo(view) {
+  const workViews = new Set(["starter", ...MODULES.map((m) => m.id), "personalidad"]);
+  state.ui.view = view;
+  if (workViews.has(view)) {
+    state.ui.lastWorkView = view;
+  }
+  persistState(false);
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
-  if (label) {
-    label.textContent =
-      "Progreso general: " +
-      overall.percent +
-      "% (" +
-      overall.answered +
-      " de " +
-      overall.total +
-      " consignas)";
-  }
-  if (wordNode) {
-    wordNode.textContent =
-      overall.words + (overall.words === 1 ? " palabra escrita" : " palabras escritas");
-  }
-  if (fill) {
-    fill.style.width = overall.percent + "%";
-  }
-  if (track) {
-    track.setAttribute("aria-valuenow", String(overall.percent));
+function updateTopbarUI() {
+  const menuBtn = document.getElementById("menu-toggle-btn");
+  if (!menuBtn) return;
+  const onMenu = state.ui.view === "menu";
+  menuBtn.classList.toggle("active", onMenu);
+  menuBtn.textContent = onMenu ? "Inicio" : "Menú";
+  menuBtn.setAttribute("aria-expanded", onMenu ? "true" : "false");
+}
+
+function createExportButtonsRow(compact = false) {
+  const wrap = el("div", "advanced-actions");
+
+  const txtBtn = el("button", compact ? "btn-small btn-primary" : "btn btn-primary", "Exportar .txt");
+  txtBtn.type = "button";
+  txtBtn.addEventListener("click", triggerExportTxt);
+
+  const mdBtn = el("button", compact ? "btn-small btn-secondary" : "btn btn-secondary", "Exportar .md");
+  mdBtn.type = "button";
+  mdBtn.addEventListener("click", triggerExportMd);
+
+  const jsonBtn = el(
+    "button",
+    compact ? "btn-small btn-secondary" : "btn btn-secondary",
+    "Exportar respaldo"
+  );
+  jsonBtn.type = "button";
+  jsonBtn.addEventListener("click", triggerExportJson);
+
+  const importBtn = el(
+    "button",
+    compact ? "btn-small btn-secondary" : "btn btn-secondary",
+    "Importar respaldo"
+  );
+  importBtn.type = "button";
+  importBtn.addEventListener("click", triggerImportJson);
+
+  wrap.appendChild(txtBtn);
+  wrap.appendChild(mdBtn);
+  wrap.appendChild(jsonBtn);
+  wrap.appendChild(importBtn);
+
+  if (!compact) {
+    const clearBtn = el("button", "btn btn-danger", "Borrar progreso local");
+    clearBtn.type = "button";
+    clearBtn.addEventListener("click", triggerClearAll);
+    wrap.appendChild(clearBtn);
   }
 
+  return wrap;
+}
+
+/* ---------- Vista 1: Bienvenida (Inicio) ---------- */
+
+function renderWelcomeView() {
+  const wrapper = el("section", "welcome-view");
+  const card = el("div", "welcome-card");
+
+  card.appendChild(el("p", "welcome-eyebrow", "Hola. Qué bueno que estés aquí."));
+  card.appendChild(el("h1", "welcome-title", "Te doy la bienvenida a " + APP_CONFIG.name));
+  card.appendChild(
+    el(
+      "p",
+      "welcome-lead",
+      "Un espacio tranquilo y privado para escribir sobre tu historia, entender cómo funcionas hoy e imaginar el futuro que quieres construir. Nada se sube a internet: todo se guarda solo en este dispositivo."
+    )
+  );
+
+  const returning = hasAnySavedProgress();
+  const ctaGroup = el("div", "welcome-cta-group");
+
+  if (returning) {
+    const continueBtn = el("button", "btn-hero", "Continuar donde me quedé");
+    continueBtn.type = "button";
+    continueBtn.addEventListener("click", () => {
+      navigateTo(state.ui.lastWorkView || "starter");
+    });
+    ctaGroup.appendChild(continueBtn);
+
+    const subLinks = el("div", "welcome-secondary-links");
+    const starterLink = el("button", "text-link-btn", "Ir a Primeros pasos");
+    starterLink.type = "button";
+    starterLink.addEventListener("click", () => {
+      state.ui.starterDone = false;
+      navigateTo("starter");
+    });
+    subLinks.appendChild(starterLink);
+    ctaGroup.appendChild(subLinks);
+  } else {
+    const startBtn = el("button", "btn-hero", "Empezar (Primeros pasos)");
+    startBtn.type = "button";
+    startBtn.addEventListener("click", () => {
+      state.ui.starterStep = 0;
+      state.ui.starterDone = false;
+      navigateTo("starter");
+    });
+    ctaGroup.appendChild(startBtn);
+  }
+
+  card.appendChild(ctaGroup);
+
+  // Tres tarjetas suaves de vista previa
+  const arc = el("div", "welcome-arc");
+  const previews = [
+    { id: "pasado", title: "1. Tu pasado", desc: "Entiende de dónde vienes." },
+    { id: "presente", title: "2. Tu presente", desc: "Observa cómo funcionas hoy." },
+    { id: "futuro", title: "3. Tu futuro", desc: "Imagina hacia dónde quieres ir." },
+  ];
+  previews.forEach((p) => {
+    const btn = el("button", "arc-pill");
+    btn.type = "button";
+    btn.appendChild(el("span", "arc-pill-title", p.title));
+    btn.appendChild(el("span", "arc-pill-desc", p.desc));
+    btn.addEventListener("click", () => navigateTo(p.id));
+    arc.appendChild(btn);
+  });
+  card.appendChild(arc);
+
+  // Enlace discreto al modo avanzado / programa completo
+  const advRow = el("div", "welcome-advanced-row");
+  const advLink = el("button", "text-link-btn text-link-muted", "Explorar el programa completo (modo avanzado)");
+  advLink.type = "button";
+  advLink.addEventListener("click", () => navigateTo("menu"));
+  advRow.appendChild(advLink);
+  card.appendChild(advRow);
+
+  wrapper.appendChild(card);
+
+  // Nota breve y calmada de privacidad y cuidado
+  const foot = el("p", "welcome-footnote");
+  foot.appendChild(
+    document.createTextNode(
+      "Gratis, sin cuenta y 100% privado · Puedes pausar cuando quieras · No reemplaza apoyo profesional · "
+    )
+  );
+  const aboutBtn = el("button", "text-link-btn text-link-muted", "Sobre este proyecto y cuidado emocional");
+  aboutBtn.type = "button";
+  aboutBtn.addEventListener("click", () => navigateTo("ciencia"));
+  foot.appendChild(aboutBtn);
+  wrapper.appendChild(foot);
+
+  return wrapper;
+}
+
+/* ---------- Vista 2: Primeros pasos (modo guiado 1 pregunta a la vez) ---------- */
+
+function renderStarterView() {
+  const wrapper = el("section", "starter-view");
+
+  const subbar = el("div", "view-subbar");
+  const backHome = el("button", "back-link-btn", "← Inicio");
+  backHome.type = "button";
+  backHome.addEventListener("click", () => navigateTo("inicio"));
+  subbar.appendChild(backHome);
+
+  const menuLink = el("button", "back-link-btn", "Ver programa completo →");
+  menuLink.type = "button";
+  menuLink.addEventListener("click", () => navigateTo("menu"));
+  subbar.appendChild(menuLink);
+  wrapper.appendChild(subbar);
+
+  if (state.ui.starterDone) {
+    const doneCard = el("div", "starter-card starter-done-card");
+    const st = getStarterStats();
+
+    doneCard.appendChild(el("span", "starter-done-badge", "Primeros pasos completados"));
+    doneCard.appendChild(el("h2", "starter-prompt-title", "¡Gran comienzo!"));
+    doneCard.appendChild(
+      el(
+        "p",
+        "starter-prompt-hint",
+        "Ya diste el paso más difícil: sentarte a escribir con honestidad. Llevas " +
+          st.words +
+          (st.words === 1 ? " palabra escrita" : " palabras escritas") +
+          " y todo quedó guardado de forma privada en este dispositivo."
+      )
+    );
+
+    const actions = el("div", "starter-done-actions");
+    const fullBtn = el("button", "btn btn-primary", "Seguir con el programa completo");
+    fullBtn.type = "button";
+    fullBtn.addEventListener("click", () => navigateTo("menu"));
+
+    const dlBtn = el("button", "btn btn-secondary", "Descargar lo que escribí");
+    dlBtn.type = "button";
+    dlBtn.addEventListener("click", triggerExportTxt);
+
+    actions.appendChild(fullBtn);
+    actions.appendChild(dlBtn);
+    doneCard.appendChild(actions);
+
+    const reviewBtn = el("button", "text-link-btn text-link-muted", "Revisar o editar mis 5 respuestas");
+    reviewBtn.type = "button";
+    reviewBtn.addEventListener("click", () => {
+      state.ui.starterDone = false;
+      state.ui.starterStep = 0;
+      persistState(false);
+      render();
+    });
+    doneCard.appendChild(reviewBtn);
+
+    wrapper.appendChild(doneCard);
+    return wrapper;
+  }
+
+  const stepIndex = Math.max(0, Math.min(STARTER_STEPS.length - 1, state.ui.starterStep || 0));
+  const step = STARTER_STEPS[stepIndex];
+
+  const card = el("div", "starter-card");
+
+  const topRow = el("div", "starter-top-row");
+  topRow.appendChild(el("span", "", "Paso " + (stepIndex + 1) + " de " + STARTER_STEPS.length));
+  topRow.appendChild(el("span", "starter-tag", step.tag));
+  card.appendChild(topRow);
+
+  const track = el("div", "starter-progress-track");
+  const fill = el("div", "starter-progress-fill");
+  fill.style.width = Math.round(((stepIndex + 1) / STARTER_STEPS.length) * 100) + "%";
+  track.appendChild(fill);
+  card.appendChild(track);
+
+  const label = el("label", "starter-prompt-title", step.title);
+  const inputId = "starter-field-" + step.id;
+  label.setAttribute("for", inputId);
+  card.appendChild(label);
+
+  card.appendChild(el("p", "starter-prompt-hint", step.hint));
+
+  const textarea = el("textarea", "starter-textarea");
+  textarea.id = inputId;
+  textarea.placeholder = step.placeholder;
+  textarea.value = state.answers[step.id] || "";
+
+  const metaRow = el("div", "prompt-footer");
+  const wordSpan = el("span", "");
+  const savedSpan = el("span", "", "Guardado automático en este dispositivo");
+
+  const refreshWords = () => {
+    const w = countWords(textarea.value);
+    wordSpan.textContent = w + (w === 1 ? " palabra" : " palabras");
+  };
+  refreshWords();
+
+  textarea.addEventListener("input", () => {
+    state.answers[step.id] = textarea.value;
+    refreshWords();
+    persistState(true);
+  });
+
+  metaRow.appendChild(wordSpan);
+  metaRow.appendChild(savedSpan);
+  card.appendChild(textarea);
+  card.appendChild(metaRow);
+
+  const navFooter = el("div", "session-nav-footer");
+  const prevBtn = el("button", "btn btn-secondary", "← Anterior");
+  prevBtn.type = "button";
+  prevBtn.disabled = stepIndex === 0;
+  prevBtn.addEventListener("click", () => {
+    if (stepIndex > 0) {
+      state.ui.starterStep = stepIndex - 1;
+      persistState(false);
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  });
+
+  const isLast = stepIndex === STARTER_STEPS.length - 1;
+  const nextBtn = el("button", "btn btn-primary", isLast ? "Finalizar →" : "Siguiente →");
+  nextBtn.type = "button";
+  nextBtn.addEventListener("click", () => {
+    if (!isLast) {
+      state.ui.starterStep = stepIndex + 1;
+    } else {
+      state.ui.starterDone = true;
+    }
+    persistState(false);
+    render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  navFooter.appendChild(prevBtn);
+  navFooter.appendChild(nextBtn);
+  card.appendChild(navFooter);
+
+  wrapper.appendChild(card);
+  return wrapper;
+}
+
+/* ---------- Vista 3: Menú completo (Modo avanzado) ---------- */
+
+function renderMenuView() {
+  const container = el("section", "menu-view");
+
+  const header = el("div", "module-header");
+  header.appendChild(el("p", "module-kicker", "Programa completo"));
+  header.appendChild(el("h2", "", "Elige por dónde quieres ir"));
+  header.appendChild(
+    el(
+      "p",
+      "module-intro",
+      "Puedes empezar por el recorrido breve de 5 pasos o entrar directo a cualquier módulo a tu ritmo."
+    )
+  );
+  container.appendChild(header);
+
+  const grid = el("div", "menu-grid");
+
+  // Tarjeta Primeros pasos
+  const starterStats = getStarterStats();
+  const starterCard = el("button", "menu-card menu-card-featured");
+  starterCard.type = "button";
+  const sHead = el("div", "menu-card-head");
+  sHead.appendChild(el("span", "menu-card-title", "Primeros pasos"));
+  sHead.appendChild(el("span", "menu-card-badge", starterStats.answered + " de " + starterStats.total));
+  starterCard.appendChild(sHead);
+  starterCard.appendChild(
+    el("p", "menu-card-desc", "Recorrido guiado de 5 preguntas, una a la vez, ideal para empezar sin prisa.")
+  );
+  starterCard.addEventListener("click", () => {
+    state.ui.starterDone = false;
+    navigateTo("starter");
+  });
+  grid.appendChild(starterCard);
+
+  // Tarjetas Pasado, Presente, Futuro
   for (const mod of MODULES) {
     const st = getModuleStats(mod);
-    const meta = document.querySelector('[data-module-meta="' + mod.id + '"]');
-    if (meta) {
-      meta.textContent = st.answered + "/" + st.total;
-    }
+    const card = el("button", "menu-card");
+    card.type = "button";
+    const head = el("div", "menu-card-head");
+    head.appendChild(el("span", "menu-card-title", mod.order + ". " + mod.shortTitle));
+    const badgeText =
+      st.startedSessions === 0
+        ? st.totalSessions + " sesiones"
+        : st.startedSessions + " de " + st.totalSessions + " sesiones";
+    head.appendChild(el("span", "menu-card-badge", badgeText));
+    card.appendChild(head);
+    card.appendChild(el("p", "menu-card-desc", mod.intro));
+    card.addEventListener("click", () => navigateTo(mod.id));
+    grid.appendChild(card);
   }
 
+  // Tarjeta Personalidad BFAS-100
+  const bfasCard = el("button", "menu-card");
+  bfasCard.type = "button";
+  const bHead = el("div", "menu-card-head");
+  bHead.appendChild(el("span", "menu-card-title", "Personalidad · BFAS-100"));
+  let bBadge = "Opcional";
   if (window.ESCRIBETE_BFAS) {
-    const bfasMeta = document.querySelector('[data-module-meta="personalidad"]');
-    if (bfasMeta) {
-      const sc = window.ESCRIBETE_BFAS.scoreBfas(state.bfasAnswers);
-      bfasMeta.textContent =
-        sc.answeredCount === 0
-          ? "BFAS-100"
-          : sc.isComplete
-            ? "100/100 ✓"
-            : sc.answeredCount + "/100";
-    }
+    const sc = window.ESCRIBETE_BFAS.scoreBfas(state.bfasAnswers);
+    if (sc.isComplete) bBadge = "100/100 ✓";
+    else if (sc.answeredCount > 0) bBadge = sc.answeredCount + "/100";
   }
+  bHead.appendChild(el("span", "menu-card-badge", bBadge));
+  bfasCard.appendChild(bHead);
+  bfasCard.appendChild(
+    el(
+      "p",
+      "menu-card-desc",
+      "Cuestionario opcional de 100 afirmaciones sobre los 10 aspectos de los Cinco Grandes (100% local)."
+    )
+  );
+  bfasCard.addEventListener("click", () => navigateTo("personalidad"));
+  grid.appendChild(bfasCard);
+
+  // Tarjeta Base científica y cuidado emocional
+  const sciCard = el("button", "menu-card");
+  sciCard.type = "button";
+  const cHead = el("div", "menu-card-head");
+  cHead.appendChild(el("span", "menu-card-title", "Base científica y cuidado"));
+  cHead.appendChild(el("span", "menu-card-badge", "Fuentes y aviso"));
+  sciCard.appendChild(cHead);
+  sciCard.appendChild(
+    el(
+      "p",
+      "menu-card-desc",
+      "Referencias académicas verificadas, aviso de privacidad y límites de cuidado emocional."
+    )
+  );
+  sciCard.addEventListener("click", () => navigateTo("ciencia"));
+  grid.appendChild(sciCard);
+
+  container.appendChild(grid);
+
+  // Panel plegable de Opciones avanzadas
+  const adv = el("details", "advanced-panel");
+  const summary = el("summary", "advanced-summary", "Opciones avanzadas (temporizador, progreso y respaldos)");
+  adv.appendChild(summary);
+
+  const advBody = el("div", "advanced-body");
+
+  const overall = getOverallStats();
+  const statsBox = el("div", "advanced-stats");
+  const meta = el("div", "progress-meta");
+  meta.appendChild(
+    el(
+      "span",
+      "",
+      "Programa completo: " + overall.percent + "% (" + overall.answered + " de " + overall.total + " consignas)"
+    )
+  );
+  meta.appendChild(
+    el("span", "", overall.words + (overall.words === 1 ? " palabra escrita" : " palabras escritas"))
+  );
+  const track = el("div", "progress-track");
+  const fill = el("div", "progress-fill");
+  fill.style.width = overall.percent + "%";
+  track.appendChild(fill);
+  statsBox.appendChild(meta);
+  statsBox.appendChild(track);
+  advBody.appendChild(statsBox);
+
+  advBody.appendChild(createTimerWidget());
+  advBody.appendChild(createExportButtonsRow(false));
+
+  adv.appendChild(advBody);
+  container.appendChild(adv);
+
+  return container;
 }
 
-function updateNavActive() {
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    const active = btn.dataset.view === state.ui.view;
-    btn.classList.toggle("active", active);
-    btn.setAttribute("aria-current", active ? "page" : "false");
-  });
-}
+/* ---------- Vista 4: Módulos completos (Pasado, Presente, Futuro) ---------- */
 
 function renderModuleView(mod) {
-  const container = el("section", "module-view");
+  const wrapper = el("div", "");
+
+  const subbar = el("div", "view-subbar");
+  const backBtn = el("button", "back-link-btn", "← Menú");
+  backBtn.type = "button";
+  backBtn.addEventListener("click", () => navigateTo("menu"));
+  subbar.appendChild(backBtn);
+
+  const toolsBtn = el(
+    "button",
+    "btn-small btn-ghost",
+    state.ui.showTools ? "Ocultar herramientas" : "Herramientas"
+  );
+  toolsBtn.type = "button";
+  toolsBtn.addEventListener("click", () => {
+    state.ui.showTools = !state.ui.showTools;
+    render();
+  });
+  subbar.appendChild(toolsBtn);
+  wrapper.appendChild(subbar);
+
+  if (state.ui.showTools) {
+    const drawer = el("div", "tools-drawer");
+    drawer.appendChild(createTimerWidget());
+    drawer.appendChild(createExportButtonsRow(true));
+    wrapper.appendChild(drawer);
+  }
+
+  const container = el("section", "workspace-card");
   const sessionIndex = state.ui.activeSession[mod.id] || 0;
   const session = mod.sessions[sessionIndex] || mod.sessions[0];
 
@@ -912,11 +1451,8 @@ function renderModuleView(mod) {
     );
     btn.type = "button";
     btn.addEventListener("click", () => {
-      state.ui.view = "personalidad";
       if (sc.isComplete) state.ui.bfasShowResults = true;
-      persistState(false);
-      render();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      navigateTo("personalidad");
     });
     callout.appendChild(msg);
     callout.appendChild(btn);
@@ -1040,7 +1576,6 @@ function renderModuleView(mod) {
       state.answers[prompt.id] = textarea.value;
       updatePromptMeta();
       refreshSessionWordNode();
-      updateProgressUI();
       persistState(true);
     });
 
@@ -1076,21 +1611,21 @@ function renderModuleView(mod) {
     isLastSession
       ? nextModule
         ? "Ir a " + nextModule.shortTitle + " →"
-        : "Ver Base científica →"
+        : "Volver al Menú →"
       : "Siguiente sesión →"
   );
   nextBtn.type = "button";
   nextBtn.addEventListener("click", () => {
     if (!isLastSession) {
       state.ui.activeSession[mod.id] = sessionIndex + 1;
+      persistState(false);
+      render();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } else if (nextModule) {
-      state.ui.view = nextModule.id;
+      navigateTo(nextModule.id);
     } else {
-      state.ui.view = "ciencia";
+      navigateTo("menu");
     }
-    persistState(false);
-    render();
-    window.scrollTo({ top: 0, behavior: "smooth" });
   });
 
   navFooter.appendChild(prevBtn);
@@ -1098,38 +1633,67 @@ function renderModuleView(mod) {
   navFooter.appendChild(nextBtn);
   container.appendChild(navFooter);
 
-  return container;
+  wrapper.appendChild(container);
+  return wrapper;
 }
 
+/* ---------- Vista 5: Base científica y cuidado emocional ---------- */
+
 function renderScienceView() {
-  const container = el("section", "science-view");
+  const wrapper = el("div", "");
+
+  const subbar = el("div", "view-subbar");
+  const backBtn = el("button", "back-link-btn", "← Menú");
+  backBtn.type = "button";
+  backBtn.addEventListener("click", () => navigateTo("menu"));
+  subbar.appendChild(backBtn);
+  wrapper.appendChild(subbar);
+
+  const container = el("section", "workspace-card");
 
   const header = el("div", "module-header");
   header.appendChild(el("p", "module-kicker", "Transparencia, fuentes y cuidado"));
-  header.appendChild(el("h2", "", "Base científica y aviso clean-room"));
+  header.appendChild(el("h2", "", "Base científica y cuidado emocional"));
   header.appendChild(
     el(
       "p",
       "module-intro",
       APP_CONFIG.name +
-        " reúne consignas 100% originales en español construidas a partir de hallazgos publicados en psicología académica."
+        " reúne consignas 100% originales en español construidas a partir de investigación académica pública."
     )
   );
   container.appendChild(header);
+
+  const careBox = el("div", "science-callout science-callout-warm");
+  careBox.appendChild(
+    el(
+      "p",
+      "",
+      "Privacidad local: todo lo que escribes se guarda únicamente en el almacenamiento local (localStorage) de este navegador. No hay cuentas, servidores ni envíos externos. Si usas un dispositivo compartido, exporta tu trabajo y borra el progreso local al terminar."
+    )
+  );
+  careBox.appendChild(
+    el(
+      "p",
+      "",
+      "Cuidado emocional (no es terapia ni diagnóstico): este es un programa de escritura y reflexión personal, no psicoterapia, diagnóstico clínico ni atención de crisis. Escribir sobre experiencias difíciles puede despertar tristeza o incomodidad pasajera; tienes permiso en todo momento para pausar, saltar una pregunta o detenerte. Si atraviesas una crisis o un malestar intenso, busca apoyo profesional o una línea de ayuda en tu país."
+    )
+  );
+  container.appendChild(careBox);
 
   const cleanRoomBox = el("div", "science-callout");
   cleanRoomBox.appendChild(
     el(
       "p",
       "",
-      "Reconstrucción independiente (clean-room): este programa está publicado bajo licencia MIT y no copia, traduce ni parafrasea los textos, consignas ni secuencias del programa comercial Self-Authoring ni de cuestionarios con derechos de autor."
+      "Reconstrucción independiente (clean-room): este proyecto está publicado bajo licencia MIT y no copia, traduce ni parafrasea los textos, consignas ni secuencias del programa comercial Self-Authoring ni de cuestionarios con derechos de autor."
     )
   );
   cleanRoomBox.appendChild(
     el(
       "p",
       "",
-      "Límites y cuidado emocional: escribir sobre tu historia y tus metas puede aportar claridad, pero los efectos promedio en la literatura son modestos y la mayoría de los estudios se realizaron en muestras angloparlantes o europeas. Este sitio no es psicoterapia, diagnóstico clínico ni atención de crisis; si atraviesas un momento de crisis o malestar intenso, busca acompañamiento profesional."
+      "Nota de cautela: los efectos promedio en la literatura sobre escritura expresiva y metas son modestos, y la mayoría de los estudios se realizaron en muestras angloparlantes o europeas."
     )
   );
   container.appendChild(cleanRoomBox);
@@ -1156,8 +1720,59 @@ function renderScienceView() {
     container.appendChild(sec);
   }
 
-  return container;
+  wrapper.appendChild(container);
+  return wrapper;
 }
+
+/* ---------- Vista 6: Personalidad (BFAS-100) ---------- */
+
+function renderPersonalidadWrapper() {
+  const wrapper = el("div", "");
+
+  const subbar = el("div", "view-subbar");
+  const backBtn = el("button", "back-link-btn", "← Menú");
+  backBtn.type = "button";
+  backBtn.addEventListener("click", () => navigateTo("menu"));
+  subbar.appendChild(backBtn);
+  wrapper.appendChild(subbar);
+
+  const card = el("div", "workspace-card");
+  card.appendChild(
+    window.ESCRIBETE_BFAS.renderBfasView({
+      bfasAnswers: state.bfasAnswers,
+      currentPage: state.ui.bfasPage,
+      showResults: state.ui.bfasShowResults,
+      onAnswer: (itemId, val) => {
+        state.bfasAnswers[itemId] = val;
+        persistState(true);
+      },
+      onPageChange: (nextPage) => {
+        state.ui.bfasPage = nextPage;
+        persistState(false);
+        render();
+      },
+      onToggleResults: (show) => {
+        state.ui.bfasShowResults = Boolean(show);
+        persistState(false);
+        render();
+      },
+      onResetBfas: () => {
+        state.bfasAnswers = {};
+        state.ui.bfasPage = 0;
+        state.ui.bfasShowResults = false;
+        persistState(true);
+        render();
+        updateSaveIndicator("Respuestas del BFAS-100 borradas.");
+      },
+      onGoToPresente: () => navigateTo("presente"),
+    })
+  );
+
+  wrapper.appendChild(card);
+  return wrapper;
+}
+
+/* ---------- Render principal ---------- */
 
 function render() {
   const app = document.getElementById("app");
@@ -1165,51 +1780,23 @@ function render() {
 
   app.replaceChildren();
   const activeMod = MODULES.find((m) => m.id === state.ui.view);
-  if (activeMod) {
+
+  if (state.ui.view === "inicio") {
+    app.appendChild(renderWelcomeView());
+  } else if (state.ui.view === "starter") {
+    app.appendChild(renderStarterView());
+  } else if (state.ui.view === "menu") {
+    app.appendChild(renderMenuView());
+  } else if (activeMod) {
     app.appendChild(renderModuleView(activeMod));
   } else if (state.ui.view === "personalidad" && window.ESCRIBETE_BFAS) {
-    app.appendChild(
-      window.ESCRIBETE_BFAS.renderBfasView({
-        bfasAnswers: state.bfasAnswers,
-        currentPage: state.ui.bfasPage,
-        showResults: state.ui.bfasShowResults,
-        onAnswer: (itemId, val) => {
-          state.bfasAnswers[itemId] = val;
-          persistState(true);
-          updateProgressUI();
-        },
-        onPageChange: (nextPage) => {
-          state.ui.bfasPage = nextPage;
-          persistState(false);
-          render();
-        },
-        onToggleResults: (show) => {
-          state.ui.bfasShowResults = Boolean(show);
-          persistState(false);
-          render();
-        },
-        onResetBfas: () => {
-          state.bfasAnswers = {};
-          state.ui.bfasPage = 0;
-          state.ui.bfasShowResults = false;
-          persistState(true);
-          render();
-          updateSaveIndicator("Respuestas del BFAS-100 borradas.");
-        },
-        onGoToPresente: () => {
-          state.ui.view = "presente";
-          persistState(false);
-          render();
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        },
-      })
-    );
+    app.appendChild(renderPersonalidadWrapper());
   } else {
     app.appendChild(renderScienceView());
   }
 
-  updateNavActive();
-  updateProgressUI();
+  updateTopbarUI();
+  syncTimerWidgets();
 }
 
 /* ---------- Exportación e importación ---------- */
@@ -1232,21 +1819,27 @@ function dateStamp() {
 
 function buildTextExport() {
   const overall = getOverallStats();
+  const starter = getStarterStats();
   const lines = [
     APP_CONFIG.name + " — Mi cuaderno de escritura reflexiva",
     "Fecha de exportación: " + new Date().toLocaleString("es"),
-    "Progreso: " +
-      overall.answered +
-      " de " +
-      overall.total +
-      " consignas (" +
-      overall.percent +
-      "%) · " +
-      overall.words +
-      " palabras",
+    "Total de palabras escritas: " + overall.words,
     "Programa independiente de código abierto (MIT) basado en investigación académica pública.",
     "",
   ];
+
+  if (starter.answered > 0) {
+    lines.push("========================================");
+    lines.push("PRIMEROS PASOS");
+    lines.push("========================================");
+    lines.push("");
+    for (const step of STARTER_STEPS) {
+      lines.push(step.title + " (" + step.tag + ")");
+      const ans = (state.answers[step.id] || "").trim();
+      lines.push(ans || "(sin respuesta)");
+      lines.push("");
+    }
+  }
 
   for (const mod of MODULES) {
     lines.push("========================================");
@@ -1280,22 +1873,28 @@ function buildTextExport() {
 
 function buildMarkdownExport() {
   const overall = getOverallStats();
+  const starter = getStarterStats();
   const lines = [
     "# " + APP_CONFIG.name + " — Mi cuaderno de escritura reflexiva",
     "",
     "- **Fecha de exportación:** " + new Date().toLocaleString("es"),
-    "- **Progreso:** " +
-      overall.answered +
-      " de " +
-      overall.total +
-      " consignas (" +
-      overall.percent +
-      "%)",
     "- **Total de palabras:** " + overall.words,
     "",
     "> Programa independiente de código abierto (MIT) basado en investigación académica pública.",
     "",
   ];
+
+  if (starter.answered > 0) {
+    lines.push("## Primeros pasos");
+    lines.push("");
+    for (const step of STARTER_STEPS) {
+      lines.push("### " + step.title + " (" + step.tag + ")");
+      lines.push("");
+      const ans = (state.answers[step.id] || "").trim();
+      lines.push(ans || "_(sin respuesta)_");
+      lines.push("");
+    }
+  }
 
   for (const mod of MODULES) {
     lines.push("## " + mod.title);
@@ -1341,6 +1940,54 @@ function buildJsonBackup() {
   );
 }
 
+function triggerExportTxt() {
+  downloadBlob(
+    buildTextExport(),
+    APP_CONFIG.slug + "-" + dateStamp() + ".txt",
+    "text/plain;charset=utf-8"
+  );
+}
+
+function triggerExportMd() {
+  downloadBlob(
+    buildMarkdownExport(),
+    APP_CONFIG.slug + "-" + dateStamp() + ".md",
+    "text/markdown;charset=utf-8"
+  );
+}
+
+function triggerExportJson() {
+  downloadBlob(
+    buildJsonBackup(),
+    APP_CONFIG.slug + "-respaldo-" + dateStamp() + ".json",
+    "application/json;charset=utf-8"
+  );
+}
+
+function triggerImportJson() {
+  const importInput = document.getElementById("import-json-input");
+  if (!importInput) return;
+  importInput.value = "";
+  importInput.click();
+}
+
+function triggerClearAll() {
+  if (
+    confirm(
+      "¿Borrar todo el progreso guardado en este navegador? Esta acción no se puede deshacer. Te recomendamos exportar un respaldo antes."
+    )
+  ) {
+    try {
+      localStorage.removeItem(APP_CONFIG.storageKey);
+    } catch {
+      // ignore
+    }
+    state = createEmptyState();
+    render();
+    updateSaveIndicator("Progreso local borrado.");
+  }
+}
+
 function handleJsonImport(file) {
   const reader = new FileReader();
   reader.onload = () => {
@@ -1351,7 +1998,7 @@ function handleJsonImport(file) {
         return;
       }
 
-      const validIds = new Set();
+      const validIds = new Set(STARTER_STEPS.map((s) => s.id));
       for (const { prompt } of getAllPrompts()) {
         validIds.add(prompt.id);
         if (prompt.hasDate && prompt.dateFieldId) validIds.add(prompt.dateFieldId);
@@ -1389,7 +2036,7 @@ function handleJsonImport(file) {
       persistState(true);
       render();
       updateSaveIndicator(
-        "Respaldo importado correctamente (" + importedCount + " escritas, " + bfasCount + " BFAS-100)."
+        "Respaldo importado (" + importedCount + " escritas, " + bfasCount + " BFAS-100)."
       );
     } catch {
       alert("No se pudo leer el archivo JSON. Verifica que sea un respaldo exportado desde " + APP_CONFIG.name + ".");
@@ -1401,106 +2048,33 @@ function handleJsonImport(file) {
 /* ---------- Inicialización ---------- */
 
 function initBranding() {
-  document.title = APP_CONFIG.name + " — Programa abierto de escritura reflexiva";
+  document.title = APP_CONFIG.name + " — Un espacio tranquilo para escribir sobre tu vida";
   const titleNode = document.getElementById("app-title");
   if (titleNode) titleNode.textContent = APP_CONFIG.name;
-  const taglineNode = document.getElementById("app-tagline");
-  if (taglineNode) taglineNode.textContent = APP_CONFIG.tagline;
 }
 
-function bindEvents() {
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.ui.view = btn.dataset.view;
-      persistState(false);
-      render();
-    });
-  });
+function bindGlobalEvents() {
+  const brandBtn = document.getElementById("brand-home");
+  if (brandBtn) {
+    brandBtn.addEventListener("click", () => navigateTo("inicio"));
+  }
 
-  document.querySelectorAll(".preset-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const minutes = Number(btn.dataset.minutes);
-      if (!Number.isFinite(minutes) || minutes <= 0) return;
-      document.querySelectorAll(".preset-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      resetTimer(minutes);
-    });
-  });
-
-  const timerToggle = document.getElementById("timer-toggle");
-  if (timerToggle) timerToggle.addEventListener("click", toggleTimer);
-
-  const timerReset = document.getElementById("timer-reset");
-  if (timerReset) timerReset.addEventListener("click", () => resetTimer());
-
-  const exportTxtBtn = document.getElementById("export-txt");
-  if (exportTxtBtn) {
-    exportTxtBtn.addEventListener("click", () => {
-      downloadBlob(
-        buildTextExport(),
-        APP_CONFIG.slug + "-" + dateStamp() + ".txt",
-        "text/plain;charset=utf-8"
-      );
+  const menuBtn = document.getElementById("menu-toggle-btn");
+  if (menuBtn) {
+    menuBtn.addEventListener("click", () => {
+      navigateTo(state.ui.view === "menu" ? "inicio" : "menu");
     });
   }
 
-  const exportMdBtn = document.getElementById("export-md");
-  if (exportMdBtn) {
-    exportMdBtn.addEventListener("click", () => {
-      downloadBlob(
-        buildMarkdownExport(),
-        APP_CONFIG.slug + "-" + dateStamp() + ".md",
-        "text/markdown;charset=utf-8"
-      );
-    });
-  }
-
-  const exportJsonBtn = document.getElementById("export-json");
-  if (exportJsonBtn) {
-    exportJsonBtn.addEventListener("click", () => {
-      downloadBlob(
-        buildJsonBackup(),
-        APP_CONFIG.slug + "-respaldo-" + dateStamp() + ".json",
-        "application/json;charset=utf-8"
-      );
-    });
-  }
-
-  const importBtn = document.getElementById("import-json-btn");
   const importInput = document.getElementById("import-json-input");
-  if (importBtn && importInput) {
-    importBtn.addEventListener("click", () => {
-      importInput.value = "";
-      importInput.click();
-    });
+  if (importInput) {
     importInput.addEventListener("change", () => {
       const file = importInput.files && importInput.files[0];
       if (file) handleJsonImport(file);
     });
   }
-
-  const clearBtn = document.getElementById("clear-data");
-  if (clearBtn) {
-    clearBtn.addEventListener("click", () => {
-      if (
-        confirm(
-          "¿Borrar todo el progreso guardado en este navegador? Esta acción no se puede deshacer. Te recomendamos exportar un respaldo antes."
-        )
-      ) {
-        try {
-          localStorage.removeItem(APP_CONFIG.storageKey);
-        } catch {
-          // ignore
-        }
-        state = createEmptyState();
-        render();
-        updateSaveIndicator("Progreso local borrado.");
-      }
-    });
-  }
 }
 
 initBranding();
-bindEvents();
-updateTimerUI();
+bindGlobalEvents();
 render();
